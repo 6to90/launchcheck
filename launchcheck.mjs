@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 // launchcheck <url> [--json] : pre-launch website audit (headers, TLS, SEO, speed). Zero dependencies.
+import { realpathSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import tls from "node:tls";
 
 const HEADERS = [
@@ -104,7 +106,7 @@ export async function audit(input) {
   return { url: url.href, score, ms, tlsDaysLeft: days, findings: findings.map(([p, m]) => ({ penalty: p, issue: m })) };
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) { // realpath: npx runs us through a symlink
   const [target, flag] = process.argv.slice(2);
   if (!target) { console.error("usage: launchcheck <url> [--json|--md]"); process.exit(2); }
   audit(target).then((r) => {
