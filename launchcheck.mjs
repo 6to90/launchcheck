@@ -1,0 +1,81 @@
+#!/usr/bin/env node
+// launchcheck <url> [--json] : pre-launch website audit (headers, TLS, SEO, speed). Zero dependencies.
+import tls from "node:tls";
+
+const HEADERS = [
+  ["strict-transport-security", 15, "HSTS missing: browsers may use http"],
+  ["content-security-policy", 15, "CSP missing: XSS has no second line of defense"],
+  ["x-content-type-options", 5, "X-Content-Type-Options: nosniff missing"],
+  ["referrer-policy", 5, "Referrer-Policy missing: full URLs leak to other sites"],
+  ["permissions-policy", 5, "Permissions-Policy missing"],
+];
+
+export function scoreHtml(html) {
+  const f = [];
+  const has = (re) => re.test(html);
+  if (!has(/<title>[^<]{5,}/i)) f.push([10, "No <title> or too short"]);
+  if (!has(/<meta[^>]+name=["']description["'][^>]+content=["'][^"']{50,}/i)) f.push([10, "meta description missing or under 50 chars"]);
+  if (!has(/<meta[^>]+property=["']og:image["']/i)) f.push([5, "og:image missing: link previews will be blank"]);
+  if (!has(/<meta[^>]+name=["']viewport["']/i)) f.push([5, "viewport meta missing: broken on mobile"]);
+  if (!has(/<html[^>]+lang=/i)) f.push([3, "<html lang> missing"]);
+  return f;
+}
+
+export function scoreHeaders(h) {
+  const f = [];
+  for (const [name, pts, msg] of HEADERS) if (!h.get(name)) f.push([pts, msg]);
+  if (!h.get("x-frame-options") && !/frame-ancestors/.test(h.get("content-security-policy") || ""))
+    f.push([5, "Clickjacking protection missing (X-Frame-Options / frame-ancestors)"]);
+  if (h.get("server") && /\d/.test(h.get("server"))) f.push([2, `Server header leaks version: ${h.get("server")}`]);
+  return f;
+}
+
+function tlsDaysLeft(host) {
+  return new Promise((res) => {
+    const s = tls.connect(443, host, { servername: host }, () => {
+      const c = s.getPeerCertificate();
+      s.end();
+      res(Math.floor((new Date(c.valid_to) - Date.now()) / 864e5));
+    });
+    s.setTimeout(8000, () => { s.destroy(); res(null); });
+    s.on("error", () => res(null));
+  });
+}
+
+export async function audit(input) {
+  const url = new URL(/^https?:/.test(input) ? input : `https://${input}`);
+  const findings = [];
+  const t0 = Date.now();
+  const r = await fetch(url, { redirect: "follow", signal: AbortSignal.timeout(15000) });
+  const ms = Date.now() - t0;
+  const html = await r.text();
+  if (r.status >= 400) findings.push([40, `Page returns HTTP ${r.status}`]);
+  if (ms > 1500) findings.push([ms > 3000 ? 10 : 5, `Slow first response: ${ms}ms`]);
+  findings.push(...scoreHeaders(r.headers), ...scoreHtml(html));
+
+  const days = await tlsDaysLeft(url.hostname);
+  if (days === null) findings.push([20, "TLS handshake failed"]);
+  else if (days < 14) findings.push([15, `TLS certificate expires in ${days} days`]);
+
+  const http = await fetch(`http://${url.hostname}`, { redirect: "manual", signal: AbortSignal.timeout(8000) }).catch(() => null);
+  if (http && !String(http.headers.get("location") || "").startsWith("https://"))
+    findings.push([10, "http:// does not redirect to https://"]);
+
+  for (const p of ["/robots.txt", "/sitemap.xml"]) {
+    const x = await fetch(new URL(p, url), { signal: AbortSignal.timeout(8000) }).catch(() => null);
+    if (!x || !x.ok) findings.push([3, `${p} not found`]);
+  }
+  const score = Math.max(0, 100 - findings.reduce((a, [p]) => a + p, 0));
+  return { url: url.href, score, ms, tlsDaysLeft: days, findings: findings.map(([p, m]) => ({ penalty: p, issue: m })) };
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  const [target, flag] = process.argv.slice(2);
+  if (!target) { console.error("usage: launchcheck <url> [--json]"); process.exit(2); }
+  audit(target).then((r) => {
+    if (flag === "--json") return console.log(JSON.stringify(r, null, 2));
+    console.log(`\n${r.url}  score ${r.score}/100  (${r.ms}ms, TLS ${r.tlsDaysLeft ?? "?"}d left)\n`);
+    for (const f of r.findings.sort((a, b) => b.penalty - a.penalty)) console.log(` -${String(f.penalty).padEnd(3)} ${f.issue}`);
+    process.exit(r.score < 70 ? 1 : 0);
+  }).catch((e) => { console.error("audit failed:", e.message); process.exit(2); });
+}
