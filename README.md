@@ -49,6 +49,14 @@ jobs:
 
 Looks at one page (the homepage) with plain HTTP requests — no JavaScript rendering, so client-rendered tags can be reported as missing. Scores are heuristics, not a penetration test. It identifies itself with a `launchcheck` User-Agent; only audit sites you are allowed to test.
 
+## Need a human-reviewed report?
+
+Want prioritized fixes (copy-paste header/CSP config, SEO tags, speed notes) for your site instead of a raw score?
+
+1. Open an issue on this repo with your URL. I reply with the price and the network to pay on.
+2. Pay in USDT to `0x0bffbe1961ef6c1d22c14fa222e7849cfc515cd1` **only on the network confirmed in the issue** (the same 0x address exists on several chains; a wrong network can lose funds).
+3. The report is delivered after payment is confirmed.
+
 ## More pre-launch checks
 
 | Tool | Catches |
