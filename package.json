@@ -1,6 +1,6 @@
 {
   "name": "launchcheck",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Pre-launch website audit: security headers, TLS expiry, SEO tags, speed. Zero dependencies.",
   "type": "module",
   "bin": {
