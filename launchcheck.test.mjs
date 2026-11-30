@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { scoreHtml, scoreHeaders, scoreCookies, internalLinks, toMarkdown } from "./launchcheck.mjs";
 
-assert.equal(scoreHtml("<html></html>").length, 6, "empty page trips all html checks");
-const good = `<html lang="en"><title>Hello world</title><meta name="viewport" content="x"><link rel="canonical" href="/">
+assert.equal(scoreHtml("<html></html>").length, 7, "empty page trips all html checks");
+const good = `<html lang="en"><title>Hello world</title><h1>Hi</h1><meta name="viewport" content="x"><link rel="canonical" href="/">
 <meta name="description" content="${"a".repeat(60)}"><meta property="og:image" content="/a.png"></html>`;
 assert.equal(scoreHtml(good).length, 0);
 
@@ -24,4 +24,8 @@ assert.deepEqual(
 const md = toMarkdown({ url: "https://a.com/", score: 90, ms: 100, tlsDaysLeft: 30, findings: [{ penalty: 10, issue: "x" }] });
 assert.match(md, /Score: 90\/100/);
 assert.match(md, /\| -10 \| x \|/);
+assert.equal(scoreHtml(good.replace("</html>", '<img src="http://cdn.example.com/a.png"></html>')).length, 1, "mixed content flagged");
+assert.equal(scoreHtml(good.replace("</html>", '<script src="http://localhost:3000/x.js"></script></html>')).length, 0, "localhost http ok");
+assert.ok(scoreHeaders(new Headers({ server: "nginx/1.2.3\x1b[2J" })).every(([, m]) => !m.includes("\x1b")), "server header sanitized");
+assert.match(toMarkdown({ url: "u", score: 1, ms: 1, tlsDaysLeft: 1, findings: [{ penalty: 1, issue: "a|b" }] }), /a\\\|b/, "pipes escaped in markdown table");
 console.log("ok");
